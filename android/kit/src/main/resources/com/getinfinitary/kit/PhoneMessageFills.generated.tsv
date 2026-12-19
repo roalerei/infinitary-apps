@@ -2915,6 +2915,7 @@ mergeDirectionPermit	id
 mergeDirectionReadingStopped	id	
 mergeDirectionSource	id,words	
 mergeDirectionStale		
+mergeDirectionUnread	id	
 mergeDirectionUnsure		
 mergeDirectionUseOff		
 mergeHeldCommitted		
