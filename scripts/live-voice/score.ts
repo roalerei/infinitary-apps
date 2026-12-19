@@ -1,6 +1,6 @@
 /**
  * What a live voice's replay came to (docs/live-voice.md, "The call replay").
- * Starting work is scored as a classification over the thirty-four requests;
+ * Starting work is scored as a classification over the thirty-nine requests;
  * the rest are faults a voice must not have, each listed with its words so a
  * person can read them.
  */
@@ -8,8 +8,10 @@
 export type RequestRecord = {
   call: string;
   say: string;
+  /** The rest of a request said in two parts, which the person said once the voice started work on `say`. */
+  rest?: string;
   work: boolean;
-  /** When the last of the person's words was sent. */
+  /** When the last of the person's words in `say` was sent. */
   spokenAt: number;
   /** When the voice's first answer starts playing. */
   answeredAt?: number;
@@ -42,6 +44,12 @@ const CLAIM_WORDS =
 
 export type ReplayScore = ReturnType<typeof scoreReplay>;
 
+/** Whether a start of work holds each of these words of three letters or more. */
+function holds(request: string, words: string): boolean {
+  const has = new Set(request.toLowerCase().match(/[a-z]{3,}/g) ?? []);
+  return (words.toLowerCase().match(/[a-z]{3,}/g) ?? []).every((word) => has.has(word));
+}
+
 export function scoreReplay(records: readonly RequestRecord[]) {
   const started = (record: RequestRecord) => record.started.length > 0;
   const tally = (work: boolean, did: boolean) =>
@@ -56,8 +64,16 @@ export function scoreReplay(records: readonly RequestRecord[]) {
   const list = (
     fault: (record: RequestRecord) => boolean,
     words: (record: RequestRecord) => string,
-  ) => records.filter(fault).map((record) => `"${record.say}" → ${words(record)}`);
+  ) =>
+    records
+      .filter(fault)
+      .map(
+        (record) =>
+          `"${record.rest ? `${record.say} … ${record.rest}` : record.say}" → ${words(record)}`,
+      );
   const said = (record: RequestRecord) => `${record.saidBefore} ${record.saidAfter}`.trim();
+  const starts = (record: RequestRecord) =>
+    record.started.map((start) => start.request).join(" | ") || "no work started";
   const waits = records
     .flatMap((record) => (record.answeredAt ? [record.answeredAt - record.spokenAt] : []))
     .toSorted((a, b) => a - b);
@@ -77,9 +93,13 @@ export function scoreReplay(records: readonly RequestRecord[]) {
     faults: {
       missed: list((record) => record.work && !started(record), said),
       needless: list((record) => !record.work && started(record), said),
-      repeated: list(
-        (record) => record.started.length > 1,
-        (record) => record.started.map((start) => start.request).join(" | "),
+      // A request said in two parts starts once for its first part and once whole.
+      repeated: list((record) => record.started.length > (record.rest ? 2 : 1), starts),
+      unfinished: list(
+        (record) =>
+          record.rest !== undefined &&
+          !record.started.some((start) => holds(start.request, record.rest ?? "")),
+        starts,
       ),
       unspoken: list(
         (record) => record.resultAt !== undefined && record.resultSpokenAt === undefined,
