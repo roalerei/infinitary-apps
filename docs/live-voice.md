@@ -166,6 +166,10 @@ A call from a window that runs the voice's moves opens with `MOVING_CALL_SETUP`:
 GPT-Live, which calls no tool, opens with `MARKING_INSTRUCTIONS` instead: the same rules, worded for marking when it needs work, so on a GPT-Live call the voice only talks and every move goes to work.
 While work runs it says a short first-person acknowledgement, and it says a result as its own.
 Calling `work` is its own doing, so it never says it hands, passes or notes anything for anyone, itself included, never waits aloud to see what comes back, and never speaks of itself in the third person or of a copy of itself.
+It starts each request once, but words that add to, finish or correct a request still under way go to `work` again as the whole request, the earlier words included, since work under way has only the words it was sent.
+A provider can end a turn at a pause mid-sentence, so the rest of a sentence can arrive after its start became a request; words that make sense joined to the end of the last request finish it, even one that sounded whole.
+Only a request said again with nothing new gets "still on it".
+GPT-Live's marks carry no words, so for it the app sends the words said since its last mark (`HeardTurns`, `src/core/call/heardTurns.ts`), and the first mate reads them right after the earlier request.
 
 ### Moving through the cards
 
@@ -387,7 +391,8 @@ A stand-in proves what the app sends and does, never what a real voice model say
 
 ## The call replay
 
-`scripts/live-voice-replay.ts` holds thirty-four spoken requests (`scripts/live-voice/calls.ts`), wishes such as "I really hope we can consolidate these" among them, with real voices through the app's own list, test call, sessions and call service; only the first mate's turn is written down in advance.
-It scores whether each request that needs work asked for it and each that does not was answered straight away (precision, recall, F1 and accuracy), and counts requests asked twice, results never spoken, long silences, and words that tell the person someone else does the work, a second self included, such as "Letting me note your consolidation hope" (`tests/live-voice-score.test.ts`).
-`--muted` mutes the caller between requests, as Mute does.
+`scripts/live-voice-replay.ts` holds thirty-nine spoken requests (`scripts/live-voice/calls.ts`), wishes such as "I really hope we can consolidate these" among them, with real voices through the app's own list, test call, sessions and call service; only the first mate's turn is written down in advance.
+Some are said in two parts, "Show me the next" and then, once the voice started work on it, "important card.", as when a provider ends a turn at a pause mid-sentence.
+It scores whether each request that needs work asked for it and each that does not was answered straight away (precision, recall, F1 and accuracy), and counts requests asked twice, two-part requests that never reached work whole, results never spoken, long silences, and words that tell the person someone else does the work, a second self included, such as "Letting me note your consolidation hope" (`tests/live-voice-score.test.ts`).
+`--muted` mutes the caller between requests, as Mute does, and `--only 7` holds Call 7 alone.
 Run it by hand when a voice, its adapter or the call instructions change: it spends money on the key in its environment, so nothing runs it in CI.
