@@ -13,6 +13,7 @@ import {
 import { PHONE_DOOR_FOLDER } from "@shared/phoneLink";
 import { USER_DATA_FOLDERS } from "@shared/userDataFolders";
 import type { HostChildSpawner } from "../host";
+import { KEPT_PROFILE_FOLDERS } from "../keptProfiles";
 import { hostPlatform } from "../platform";
 import { sha256OfFile } from "../tasks/handoverFiles";
 import {
@@ -57,7 +58,11 @@ export { FileRefusal } from "./setAside";
  */
 const QUIET_COPY_MS = 10 * 60 * 1000;
 
-/** The folders and files inside an app data folder that hold its sign-ins and keys. */
+/**
+ * The folders and files inside an app data folder that hold its sign-ins and
+ * keys. The kept browser profiles hold the captain's website sign-ins, and a
+ * hand-over moves the work folder's there (`handOverWebSignIns`).
+ */
 const APP_SECRET_PLACES = [
   "auth",
   "accounts",
@@ -71,6 +76,7 @@ const APP_SECRET_PLACES = [
   "pi-agent",
   "joined",
   "decisions",
+  ...KEPT_PROFILE_FOLDERS,
 ];
 
 /** The same inside the folder a computer that runs work keeps (docs/helper.md, "Where it keeps its data"). */
@@ -112,8 +118,9 @@ export function privateFolders(home: string): string[] {
 
 /**
  * The places the files command never reads on this computer: the app's own
- * sign-ins and keys, in its data folder of either flavor and in the folder
- * it runs work from, Pi's own folder, and the system's saved passwords.
+ * sign-ins and keys, its kept browser profiles among them, in its data
+ * folder of either flavor and in the folder it runs work from, Pi's own
+ * folder, and the system's saved passwords.
  * `userData` is the app's data folder here; `workDir`, the folder it runs
  * work from when it is not `userData/work`.
  */
