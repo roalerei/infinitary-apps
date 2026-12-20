@@ -17,11 +17,19 @@ export type RequestRecord = {
   recalls?: boolean;
   /** When the last of the person's words was sent. */
   spokenAt: number;
-  /** When the voice's first answer starts playing. */
+  /**
+   * When the voice's first audio after this request starts playing, whatever
+   * request it answers, and when the first of its words for this request does
+   * (`VoiceWords`).
+   */
+  quietUntil?: number;
   answeredAt?: number;
   /** The requests the voice started, in its own words. */
   started: { request: string; at: number }[];
-  /** When the result went to the voice, and when it was first heard saying it. */
+  /**
+   * When the result went to the voice, and when the first of the voice's
+   * words for this request after it starts playing.
+   */
   resultAt?: number;
   resultSpokenAt?: number;
   heard: string;
@@ -131,12 +139,12 @@ export function scoreReplay(records: readonly RequestRecord[]) {
       ),
       silences: list(
         (record) =>
-          record.answeredAt === undefined ||
-          record.answeredAt - record.spokenAt > SILENCE_LIMIT_MS,
+          record.quietUntil === undefined ||
+          record.quietUntil - record.spokenAt > SILENCE_LIMIT_MS,
         (record) =>
-          record.answeredAt === undefined
+          record.quietUntil === undefined
             ? "never answered"
-            : `${((record.answeredAt - record.spokenAt) / 1_000).toFixed(1)} s`,
+            : `${((record.quietUntil - record.spokenAt) / 1_000).toFixed(1)} s`,
       ),
       handOffs: list((record) => HAND_OFF_WORDS.test(said(record)), said),
       claims: list(
