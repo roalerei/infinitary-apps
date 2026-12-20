@@ -12,6 +12,7 @@ import {
 } from "@shared/files";
 import { PHONE_DOOR_FOLDER } from "@shared/phoneLink";
 import { USER_DATA_FOLDERS } from "@shared/userDataFolders";
+import { ARRIVING_FILES, HOME_ARRIVING_DIR } from "../homeMove/record";
 import type { HostChildSpawner } from "../host";
 import { hostPlatform } from "../platform";
 import { sha256OfFile } from "../tasks/handoverFiles";
@@ -86,6 +87,14 @@ const WORK_SECRET_PLACES = [
   "chromium",
 ];
 
+/**
+ * A place's folder name standing for every folder at that place now: each
+ * move's own folder, named as moves happen, so a move made after the first
+ * look is refused too. No file name holds a NUL, so it names no folder of
+ * its own.
+ */
+const EACH_MOVE = "\u0000move";
+
 /** A file by this name is a Claude client's sign-in wherever it is. */
 const SIGN_IN_FILE_NAMES = new Set([".credentials.json"]);
 
@@ -113,9 +122,10 @@ export function privateFolders(home: string): string[] {
 /**
  * The places the files command never reads on this computer: the app's own
  * sign-ins and keys, in its data folder of either flavor and in the folder
- * it runs work from, Pi's own folder, and the system's saved passwords.
- * `userData` is the app's data folder here; `workDir`, the folder it runs
- * work from when it is not `userData/work`.
+ * it runs work from, the same in each move's record waiting in that work
+ * folder, Pi's own folder, and the system's saved passwords. `userData` is
+ * the app's data folder here; `workDir`, the folder it runs work from when
+ * it is not `userData/work`.
  */
 export function protectedPlaces(input: {
   userData: string;
@@ -129,15 +139,32 @@ export function protectedPlaces(input: {
   const places = [...appFolders].flatMap((folder) => [
     ...APP_SECRET_PLACES.map((name) => join(folder, name)),
     ...WORK_SECRET_PLACES.map((name) => join(folder, "work", name)),
+    ...arrivingPlaces(join(folder, "work")),
   ]);
   const { workDir } = input;
-  if (workDir) places.push(...WORK_SECRET_PLACES.map((name) => join(workDir, name)));
+  if (workDir)
+    places.push(
+      ...WORK_SECRET_PLACES.map((name) => join(workDir, name)),
+      ...arrivingPlaces(workDir),
+    );
   places.push(
     join(input.home, ".pi"),
     join(input.home, "Library", "Keychains"),
     join(input.home, ".local", "share", "keyrings"),
   );
   return [...new Set(places)];
+}
+
+/**
+ * The app data folder's places in each move's record waiting in the work
+ * folder `work` (`HOME_ARRIVING_DIR`): a move copies the record there,
+ * the home's key and the integrations among it, and one that failed before
+ * the stop leaves it for the next.
+ */
+function arrivingPlaces(work: string): string[] {
+  return APP_SECRET_PLACES.map((name) =>
+    join(work, HOME_ARRIVING_DIR, EACH_MOVE, ARRIVING_FILES, name),
+  );
 }
 
 export type FileReachOptions = {
@@ -389,7 +416,7 @@ export class FileReach {
 
   private within(path: string, places: readonly string[]): boolean {
     const key = this.key(path);
-    return places.some((place) => key === place || key.startsWith(`${place}${sep}`));
+    return places.some((place) => isWithin(key, place));
   }
 
   /** Places, each as named and as its links resolve (`resolvedPlace`), compared as this disk compares. */
@@ -489,7 +516,9 @@ function privateRefusal(path: string): FileRefusal {
  * it is now, so one made since is found too.
  */
 async function reachesPlace(path: string, places: readonly string[]): Promise<boolean> {
-  const found = await Promise.all(places.map((place) => stat(place).catch(() => undefined)));
+  const found = await Promise.all(
+    (await placesNow(places)).map((place) => stat(place).catch(() => undefined)),
+  );
   const ids = new Set(found.flatMap((facts) => (facts ? [identityOf(facts)] : [])));
   if (ids.size === 0) return false;
   for (let at = path; ; at = dirname(at)) {
@@ -503,16 +532,47 @@ function identityOf(facts: Stats): string {
   return `${facts.dev}:${facts.ino}`;
 }
 
+/** Whether `path` is `place` or inside it, `EACH_MOVE` in `place` matching any one folder. */
+function isWithin(path: string, place: string): boolean {
+  if (!place.includes(EACH_MOVE)) return path === place || path.startsWith(`${place}${sep}`);
+  const names = path.split(sep);
+  const wanted = place.split(sep);
+  return (
+    names.length >= wanted.length &&
+    wanted.every((name, at) => (name === EACH_MOVE ? Boolean(names[at]) : name === names[at]))
+  );
+}
+
+/** The places as they are now, a place with `EACH_MOVE` named by every folder at it. */
+async function placesNow(places: readonly string[]): Promise<string[]> {
+  const listed = new Map<string, Promise<string[]>>();
+  const each = await Promise.all(
+    places.map(async (place) => {
+      const at = place.indexOf(EACH_MOVE);
+      if (at < 0) return [place];
+      const folder = dirname(place.slice(0, at + EACH_MOVE.length));
+      const rest = place.slice(at + EACH_MOVE.length);
+      let names = listed.get(folder);
+      if (!names) {
+        names = readdir(folder).catch(() => []);
+        listed.set(folder, names);
+      }
+      return (await names).map((name) => `${join(folder, name)}${rest}`);
+    }),
+  );
+  return each.flat();
+}
+
 /**
  * A place as its links resolve, through the nearest folder on it that
  * exists, so a place made after the first look still matches, under a
- * linked folder too.
+ * linked folder too; a place with `EACH_MOVE` resolves above it.
  */
 async function resolvedPlace(place: string): Promise<string> {
   const rest: string[] = [];
   let at = normalize(place);
   for (;;) {
-    const real = await realpath(at).catch(() => undefined);
+    const real = at.includes(EACH_MOVE) ? undefined : await realpath(at).catch(() => undefined);
     if (real) return join(real, ...rest);
     const up = dirname(at);
     if (up === at) return normalize(place);
